@@ -9,8 +9,10 @@ use crate::camera;
 use crate::config;
 use crate::hook;
 use crate::log;
-use crate::pause::{self, GamepadPoller, KeyboardPoller, Page, Row};
+use crate::pause::{self, GamepadPoller, KeyboardPoller, Page};
 use crate::title;
+
+mod settings_theme;
 
 const VISE_ABI_MAJOR: u16 = 1;
 const VISE_OK: i32 = 0;
@@ -80,6 +82,38 @@ struct ViseDrawApi {
     >,
     measure_text_px:
         Option<unsafe extern "C" fn(*mut c_void, ViseStrView, f32, i32, *mut f32, *mut f32)>,
+}
+
+#[repr(C)]
+struct ViseCanvasApi {
+    base: ViseDrawApi,
+    // VISE ABI 1.10 appends this block after the text metrics.
+    draw_rect_gradient: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            i32,
+        ),
+    >,
+    push_clip_rect: Option<unsafe extern "C" fn(*mut c_void, f32, f32, f32, f32)>,
+    pop_clip_rect: Option<unsafe extern "C" fn(*mut c_void)>,
+    create_canvas: Option<unsafe extern "C" fn(*mut c_void, u32, u32) -> u32>,
+    update_canvas: Option<unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, u32) -> i32>,
+    draw_canvas: Option<
+        unsafe extern "C" fn(*mut c_void, u32, f32, f32, f32, f32, f32, f32, f32, f32) -> i32,
+    >,
+    destroy_canvas: Option<unsafe extern "C" fn(*mut c_void, u32)>,
 }
 
 #[repr(C)]
@@ -538,7 +572,7 @@ fn close_page() {
     }
 }
 
-unsafe fn draw_page(d: &ViseDrawApi) {
+unsafe fn draw_page(d: &ViseDrawApi, canvas: Option<&ViseCanvasApi>) {
     poll_bind_capture();
     if let Some(action) = PAD.lock().unwrap_or_else(|e| e.into_inner()).poll() {
         PAGE.lock().unwrap_or_else(|e| e.into_inner()).apply(action);
@@ -575,232 +609,7 @@ unsafe fn draw_page(d: &ViseDrawApi) {
     if !VIEWPORT_LOGGED.swap(true, Ordering::Relaxed) {
         log::line(&format!("GyroAim: HUD viewport {vw:.0}x{vh:.0}"));
     }
-    let layout = page_layout(vw, vh);
-    (d.draw_rect)(d.ctx, 0.0, 0.0, vw, vh, 0.04, 0.03, 0.06, 0.94, 0.0);
-    draw_text(
-        d,
-        layout.margin_x,
-        layout.title_y,
-        crate::locale::strings().title,
-        layout.title_size,
-        0.98,
-        0.96,
-        1.0,
-        1.0,
-        VISE_TEXT_ALIGN_LEFT,
-    );
-    draw_text(
-        d,
-        layout.margin_x,
-        layout.subtitle_y,
-        crate::locale::strings().subtitle,
-        layout.subtitle_size,
-        0.78,
-        0.76,
-        0.84,
-        1.0,
-        VISE_TEXT_ALIGN_LEFT,
-    );
-    for idx in 0..Row::COUNT {
-        let row = Row::from_index(idx);
-        let y = layout.list_top + idx as f32 * layout.row_h;
-        let selected = page.selected == idx;
-        if selected {
-            (d.draw_rect)(
-                d.ctx,
-                layout.margin_x,
-                y,
-                layout.panel_w,
-                layout.row_h - layout.row_gap,
-                0.86,
-                0.52,
-                0.74,
-                0.95,
-                0.0,
-            );
-        } else {
-            (d.draw_rect)(
-                d.ctx,
-                layout.margin_x,
-                y + layout.row_h - 1.0,
-                layout.panel_w,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.12,
-                0.0,
-            );
-        }
-        let (lr, lg, lb) = if selected {
-            (0.10, 0.07, 0.14)
-        } else {
-            (0.95, 0.93, 0.98)
-        };
-        let text_y = y + (layout.row_h - layout.row_gap - layout.label_size) * 0.5;
-        draw_text(
-            d,
-            layout.margin_x + layout.pad_x,
-            text_y,
-            row.label(),
-            layout.label_size,
-            lr,
-            lg,
-            lb,
-            1.0,
-            VISE_TEXT_ALIGN_LEFT,
-        );
-        let value = page.value_label(row);
-        let value_x = layout.margin_x + layout.panel_w - layout.pad_x;
-        draw_text(
-            d,
-            value_x,
-            text_y,
-            &value,
-            layout.label_size,
-            lr,
-            lg,
-            lb,
-            1.0,
-            VISE_TEXT_ALIGN_RIGHT,
-        );
-        if let Some(frac) = page.slider_fraction(row) {
-            let value_w = text_width(d, &value, layout.label_size);
-            let track_right = value_x - value_w - layout.pad_x;
-            let track_left = layout.margin_x + layout.panel_w * 0.46;
-            if track_right - track_left > layout.slider_h * 4.0 {
-                draw_slider(
-                    d,
-                    track_left,
-                    y + (layout.row_h - layout.row_gap - layout.slider_h) * 0.5,
-                    track_right - track_left,
-                    layout.slider_h,
-                    frac,
-                    selected,
-                );
-            }
-        }
-    }
-    let selected = Row::from_index(page.selected);
-    draw_text(
-        d,
-        layout.margin_x,
-        layout.hint_y,
-        selected.hint(),
-        layout.hint_size,
-        0.82,
-        0.80,
-        0.88,
-        1.0,
-        VISE_TEXT_ALIGN_LEFT,
-    );
-    draw_text(
-        d,
-        layout.margin_x,
-        layout.footer_y,
-        crate::locale::strings().footer,
-        layout.footer_size,
-        0.70,
-        0.68,
-        0.76,
-        1.0,
-        VISE_TEXT_ALIGN_LEFT,
-    );
-}
-
-struct PageLayout {
-    margin_x: f32,
-    panel_w: f32,
-    pad_x: f32,
-    title_y: f32,
-    title_size: f32,
-    subtitle_y: f32,
-    subtitle_size: f32,
-    list_top: f32,
-    row_h: f32,
-    row_gap: f32,
-    label_size: f32,
-    slider_h: f32,
-    hint_y: f32,
-    hint_size: f32,
-    footer_y: f32,
-    footer_size: f32,
-}
-
-fn page_layout(vw: f32, vh: f32) -> PageLayout {
-    let title_size = (vh * 0.038).clamp(28.0, 72.0);
-    let subtitle_size = (vh * 0.020).clamp(16.0, 36.0);
-    let label_size = (vh * 0.024).clamp(20.0, 42.0);
-    let hint_size = (vh * 0.018).clamp(15.0, 32.0);
-    let footer_size = (vh * 0.016).clamp(14.0, 28.0);
-    let row_h = (vh * 0.058).clamp(48.0, 96.0);
-    let list_top = vh * 0.155;
-    let list_bottom = list_top + Row::COUNT as f32 * row_h;
-    PageLayout {
-        margin_x: vw * 0.05,
-        panel_w: vw * 0.62,
-        pad_x: vw * 0.014,
-        title_y: vh * 0.045,
-        title_size,
-        subtitle_y: vh * 0.095,
-        subtitle_size,
-        list_top,
-        row_h,
-        row_gap: (vh * 0.006).clamp(4.0, 10.0),
-        label_size,
-        slider_h: (vh * 0.012).clamp(8.0, 18.0),
-        hint_y: (list_bottom + vh * 0.028).min(vh * 0.86),
-        hint_size,
-        footer_y: vh * 0.92,
-        footer_size,
-    }
-}
-
-unsafe fn draw_slider(
-    d: &ViseDrawApi,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    frac: f32,
-    selected: bool,
-) {
-    let x = x.round();
-    let y = y.round();
-    let w = w.round().max(24.0);
-    let h = h.round().max(6.0);
-    let frac = frac.clamp(0.0, 1.0);
-    let (tr, tg, tb, ta) = if selected {
-        (0.18, 0.10, 0.16, 0.55)
-    } else {
-        (1.0, 1.0, 1.0, 0.18)
-    };
-    (d.draw_rect)(d.ctx, x, y, w, h, tr, tg, tb, ta, 0.0);
-    let fill_w = (w * frac).round();
-    if fill_w > 0.0 {
-        let (fr, fg, fb) = if selected {
-            (0.12, 0.07, 0.14)
-        } else {
-            (0.86, 0.52, 0.74)
-        };
-        (d.draw_rect)(d.ctx, x, y, fill_w, h, fr, fg, fb, 0.95, 0.0);
-    }
-    let thumb_w = (h * 0.55).max(4.0);
-    let thumb_h = (h * 1.85).max(12.0);
-    let thumb_x = (x + w * frac - thumb_w * 0.5).clamp(x, x + w - thumb_w);
-    let thumb_y = y + (h - thumb_h) * 0.5;
-    (d.draw_rect)(
-        d.ctx,
-        thumb_x.round(),
-        thumb_y.round(),
-        thumb_w.round(),
-        thumb_h.round(),
-        0.99,
-        0.98,
-        1.0,
-        1.0,
-        0.0,
-    );
+    settings_theme::draw(d, canvas, &page);
 }
 
 fn has_draw_text_px(d: &ViseDrawApi) -> bool {
@@ -916,7 +725,12 @@ unsafe extern "C" fn on_hud(_user: *mut c_void, draw: *const ViseDrawApi) {
     {
         return;
     }
-    draw_page(d);
+    let canvas = if d.size as usize >= std::mem::size_of::<ViseCanvasApi>() {
+        Some(&*draw.cast::<ViseCanvasApi>())
+    } else {
+        None
+    };
+    draw_page(d, canvas);
 }
 
 unsafe extern "C" fn on_tick(_user: *mut c_void, _dt: f64) {
@@ -1069,24 +883,5 @@ pub unsafe extern "C" fn vise_plugin_shutdown(host: *const ViseHostHeader) {
     }
     if let Some(unreg) = host_ptr::<ViseUnregisterTickFn>(host, 32) {
         let _ = unreg((*host).ctx, session.tick);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_layout_grows_with_viewport() {
-        let hd = page_layout(1920.0, 1080.0);
-        let qhd = page_layout(2560.0, 1440.0);
-        let uhd = page_layout(3840.0, 2160.0);
-        assert!(qhd.label_size > hd.label_size);
-        assert!(qhd.row_h > hd.row_h);
-        assert!(uhd.label_size >= qhd.label_size);
-        assert!(uhd.panel_w > qhd.panel_w);
-        assert!(hd.list_top + Row::COUNT as f32 * hd.row_h < hd.footer_y);
-        assert!(qhd.list_top + Row::COUNT as f32 * qhd.row_h < qhd.footer_y);
-        assert!(uhd.hint_y < uhd.footer_y);
     }
 }
