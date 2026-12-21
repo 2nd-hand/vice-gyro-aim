@@ -1,6 +1,6 @@
 [package]
 name = "gyro-aim"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "VISE plugin: DualSense gyro aiming while holding L2 on foot"
