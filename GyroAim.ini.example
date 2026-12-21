@@ -1,0 +1,38 @@
+; DualSense gyro aiming. Hold L2 on foot to fine-aim; the right stick still turns the camera.
+; Edit this file while the game is running: GyroAim reloads it automatically.
+; The same values can be changed from Pause Menu → Gyro Aim.
+
+; 1 = gyro aim on, 0 = off.
+enabled = 1
+
+; Whole numbers from 0 to 100. Defaults: left/right 20, up/down 10. 0 turns that axis off.
+yaw_sensitivity = 20
+pitch_sensitivity = 10
+
+; Fraction of L2 travel that enables gyro (0.05 .. 0.95).
+ads_threshold = 0.25
+
+; Ignore gyro noise below this rate, in degrees per second.
+deadzone = 0.04
+
+; Exponential smoothing, 0 = off, 1 = heaviest.
+smoothing = 0.35
+
+; 1 reverses that axis. Leave 0 for rotate-right = look-right.
+invert_x = 0
+invert_y = 0
+
+; Show the Gyro Aim page in the pause menu.
+pause_menu = 1
+
+; Keyboard toggle. Ignored when it matches menu_hotkey.
+toggle_hotkey = F4
+
+; Opens the Gyro Aim settings page. None leaves it unbound.
+menu_hotkey = None
+
+; Optional pad chord, empty = keyboard only. Example: dpad_up+triangle
+toggle_chord =
+
+; auto follows the game language. Or force a code: en, ru, de, fr, es, es-MX, it, pl, pt-BR, zh-CN, zh-TW, ko, ja
+language = auto

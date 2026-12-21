@@ -1,0 +1,23 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# MSVC linker outputs
+*.pdb
+*.exp
+*.lib
+
+# Plugin build outputs — ship via GitHub Releases only, not the repo
+*.dll
+*.asi
+*.log
+
+# Release staging
+dist/
+
+# Local config — template is GyroAim.ini.example
+GyroAim.ini
+
+# OS junk
+.DS_Store
+Thumbs.db

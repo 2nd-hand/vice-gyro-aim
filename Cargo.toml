@@ -1,0 +1,33 @@
+[package]
+name = "gyro-aim"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "VISE plugin: DualSense gyro aiming while holding L2 on foot"
+repository = "https://github.com/2nd-hand/vice-gyro-aim"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "GyroAim"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_SystemServices",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = true
+strip = true
